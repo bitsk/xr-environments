@@ -13,3 +13,11 @@ Description: Qingkong panoramic environment data for UKUI XR
  Versioned equirectangular artwork and rendering metadata for local
  UKUI XR desktop development. This data-only package starts no services
  and does not select or modify an OpenXR runtime.
+
+Package: xr-environment-aether
+Architecture: all
+Depends: xr-environment-qingkong (= ${binary:Version}), ${misc:Depends}
+Description: Official Aether environment and theme data for openKylin XR
+ Ships the flowing-dusk and ink-blue-night panoramas, the optical
+ passthrough and additive theme descriptors, and theme-picker covers.
+ The original Qingkong panorama is shared from its independent package.

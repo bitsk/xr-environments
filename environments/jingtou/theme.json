@@ -1,0 +1,36 @@
+{
+  "schema": "xr-aether/1.0",
+  "id": "aether.jingtou",
+  "name": "晶透",
+  "sky_field": {
+    "kind": "additive"
+  },
+  "glass_optics": {
+    "tint": [
+      0.24,
+      0.037,
+      250
+    ],
+    "alpha": 0.18,
+    "foreground": [
+      0.96,
+      0.02,
+      248
+    ],
+    "accent": [
+      0.93,
+      0.071,
+      248
+    ]
+  },
+  "app_bridge": {
+    "color_scheme": "prefer-dark"
+  },
+  "cover": {
+    "file": "cover.png",
+    "width": 512,
+    "height": 288,
+    "colour_space": "srgb",
+    "sha256": "29f598e8a71e56e28b232ede912cbbedb3def21bbdb52b13bc85af5b291339b5"
+  }
+}

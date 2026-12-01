@@ -1,0 +1,37 @@
+{
+  "schema": "xr-aether/1.0",
+  "id": "aether.lingtou",
+  "name": "灵透",
+  "sky_field": {
+    "kind": "passthrough"
+  },
+  "glass_optics": {
+    "tint": [
+      0.97,
+      0.014,
+      243
+    ],
+    "alpha": 0.76,
+    "foreground": [
+      0.19,
+      0.035,
+      250
+    ],
+    "accent": [
+      0.27,
+      0.09,
+      248
+    ]
+  },
+  "app_bridge": {
+    "color_scheme": "prefer-light",
+    "exposure_adaptive": true
+  },
+  "cover": {
+    "file": "cover.png",
+    "width": 512,
+    "height": 288,
+    "colour_space": "srgb",
+    "sha256": "f0857478e148b86cc9baa3b0a8d674c54b9f843514813b2b89e4eb0d8b97f406"
+  }
+}

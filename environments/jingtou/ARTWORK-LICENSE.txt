@@ -1,0 +1,5 @@
+LicenseRef-Project-Artwork
+
+Codex ImageGen generated the theme-selector cover for openKylin XR.
+Packaging does not assign a third-party artwork license. Public
+redistribution terms for project artwork are specified separately.

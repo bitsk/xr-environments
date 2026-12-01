@@ -7,3 +7,6 @@ by this package. Original artwork records remain with the project design
 assets; packaging does not assign new copyright or redistribution terms.
 
 Public release licensing for the artwork remains to be specified separately.
+
+Codex ImageGen generated the Aether theme-selector cover for openKylin XR.
+The same packaging and redistribution terms apply to the cover.

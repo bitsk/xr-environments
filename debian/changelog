@@ -1,3 +1,10 @@
+xr-environments (1.0.0~lumen1) unstable; urgency=medium
+
+  * Add the official Aether set with five cover images and two new panoramas.
+  * Reuse the Qingkong 0.1.1 panorama and package its Aether theme descriptor.
+
+ -- bits <bigbits@hackx.cc>  Wed, 02 Dec 2026 02:02:51 +0800
+
 xr-environments (0.1.1) unstable; urgency=medium
 
   * Import the continuous spherical Qingkong panorama byte for byte.

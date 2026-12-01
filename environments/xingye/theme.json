@@ -1,0 +1,41 @@
+{
+  "schema": "xr-aether/1.0",
+  "id": "aether.xingye",
+  "name": "星野",
+  "sky_field": {
+    "kind": "equirectangular",
+    "file": "xingye-360.png",
+    "width": 4096,
+    "height": 2048,
+    "colour_space": "srgb",
+    "sha256": "125b7b0bd70363bd8df5534476bbe97aee05eeb1a22dfd228e03340825f3c00a"
+  },
+  "glass_optics": {
+    "tint": [
+      0.3,
+      0.04,
+      257
+    ],
+    "alpha": 0.74,
+    "foreground": [
+      0.96,
+      0.02,
+      248
+    ],
+    "accent": [
+      0.92,
+      0.075,
+      244
+    ]
+  },
+  "app_bridge": {
+    "color_scheme": "prefer-dark"
+  },
+  "cover": {
+    "file": "cover.png",
+    "width": 512,
+    "height": 288,
+    "colour_space": "srgb",
+    "sha256": "7c30e4e6a7db39291943ef8cd30883fc073069c6dd1ee2459e45005d8dbb0930"
+  }
+}

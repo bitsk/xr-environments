@@ -1,0 +1,63 @@
+{
+  "schema": "org.openkylin.xr.environment",
+  "schema_version": 1,
+  "id": "liuxia",
+  "version": "1.0.0",
+  "name": "Liuxia",
+  "name_zh_CN": "流霞",
+  "kind": "infinite_panorama",
+  "texture": {
+    "file": "liuxia-360.png",
+    "sha256": "70e92120c28be25b7b5036d5db5f35ba12ebf64cef5387f78a7a0d28ad473ebe",
+    "width": 4096,
+    "height": 2048,
+    "colour_space": "srgb",
+    "projection": "equirectangular",
+    "longitude_degrees": 360,
+    "latitude_degrees": 180,
+    "uv_origin": "top_left",
+    "front_uv": [
+      0.5,
+      0.5
+    ],
+    "right_uv": [
+      0.75,
+      0.5
+    ],
+    "sampler_u": "repeat",
+    "sampler_v": "clamp_to_edge"
+  },
+  "space": {
+    "handedness": "right",
+    "up": "+Y",
+    "front": "-Z",
+    "right": "+X",
+    "yaw_offset_radians": 0,
+    "ignore_view_translation": true,
+    "lock_to_view_rotation": false,
+    "stereo_depth": "infinite"
+  },
+  "material": {
+    "unlit": true,
+    "opacity": 1,
+    "has_real_near_geometry": false
+  },
+  "artwork": {
+    "source_revision": "imagegen-atlas-angular-blend-low-frequency-normalization",
+    "source_direction_count": 6,
+    "mirrored_directions": false,
+    "license": "LicenseRef-Project-Artwork",
+    "notice": "ARTWORK-LICENSE.txt",
+    "source_atlas_sha256": "40c0ac153da5bbc374c4113081ed4d67bf2ca7bdae7b07312d6914466099fec7",
+    "source_atlas_order": [
+      "front",
+      "right",
+      "back",
+      "left",
+      "up",
+      "down"
+    ],
+    "stitch_fov_degrees": 110
+  },
+  "validation_scope": "offline asset and contrast verification"
+}

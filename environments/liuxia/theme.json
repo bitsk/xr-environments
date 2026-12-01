@@ -1,0 +1,41 @@
+{
+  "schema": "xr-aether/1.0",
+  "id": "aether.liuxia",
+  "name": "流霞",
+  "sky_field": {
+    "kind": "equirectangular",
+    "file": "liuxia-360.png",
+    "width": 4096,
+    "height": 2048,
+    "colour_space": "srgb",
+    "sha256": "70e92120c28be25b7b5036d5db5f35ba12ebf64cef5387f78a7a0d28ad473ebe"
+  },
+  "glass_optics": {
+    "tint": [
+      0.95,
+      0.02,
+      71
+    ],
+    "alpha": 0.82,
+    "foreground": [
+      0.23,
+      0.03,
+      58
+    ],
+    "accent": [
+      0.3,
+      0.1,
+      65
+    ]
+  },
+  "app_bridge": {
+    "color_scheme": "prefer-light"
+  },
+  "cover": {
+    "file": "cover.png",
+    "width": 512,
+    "height": 288,
+    "colour_space": "srgb",
+    "sha256": "1f0b1b5f58ce2ebb6914230d0a7fee0b389434f0ef4a15145ab13de48053ac0b"
+  }
+}

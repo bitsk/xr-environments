@@ -1,0 +1,6 @@
+LicenseRef-Project-Artwork
+
+Codex ImageGen generated the six directional views and the theme cover for
+openKylin XR. The runtime panorama is a linear-light spherical bake of the
+directional views. Packaging does not assign a third-party artwork license.
+Public redistribution terms for project artwork are specified separately.
