@@ -8,7 +8,7 @@
     "width": 4096,
     "height": 2048,
     "colour_space": "srgb",
-    "sha256": "95b7146eac18502213892a50c8c4b393d35ec825701ab9fff44c5169600288b3"
+    "sha256": "d1cffb02be3847a71fdb6d07df79aa48f94f875e25acf8eecd765e0394409a59"
   },
   "glass_optics": {
     "tint": [
@@ -36,6 +36,6 @@
     "width": 512,
     "height": 288,
     "colour_space": "srgb",
-    "sha256": "4d54ab47dbd3c2d1cff1a78320c5fa606381d52c13b02a7c87e96cd32477649c"
+    "sha256": "0cbc16bfab287ae932d250f7c57bd2273953286246630f0691710c84510bf427"
   }
 }

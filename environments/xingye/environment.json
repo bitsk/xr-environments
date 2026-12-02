@@ -2,13 +2,13 @@
   "schema": "org.openkylin.xr.environment",
   "schema_version": 1,
   "id": "xingye",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "name": "Xingye",
   "name_zh_CN": "星野",
   "kind": "infinite_panorama",
   "texture": {
     "file": "xingye-360.png",
-    "sha256": "98d775d68e550fc3df04c400733df600f2d41274efc51dd93ee2bbcac6e2aae5",
+    "sha256": "ad26095f9e0dd0a30801ab634b25efb428ab02a667a9680d6a49073b9f1816e8",
     "width": 4096,
     "height": 2048,
     "colour_space": "srgb",
@@ -43,20 +43,19 @@
     "has_real_near_geometry": false
   },
   "artwork": {
-    "source_revision": "six-view-tangent-registration-multiband",
+    "source_revision": "full-resolution-views-angular-blend-spherical-light-field",
     "source_direction_count": 6,
     "mirrored_directions": false,
     "license": "LicenseRef-Project-Artwork",
     "notice": "ARTWORK-LICENSE.txt",
-    "source_atlas_sha256": "d8137a137b2f10476b7d87f053ab1ddf927b1c8eb97cd2a335a568ad4341ef5e",
-    "source_atlas_order": [
-      "front",
-      "right",
-      "back",
-      "left",
-      "up",
-      "down"
-    ],
+    "source_views": {
+      "front": "5c518a395fd443644d0293e08fb9dd74166a07d3a89f7bff13142ba77a73bd11",
+      "right": "6f96e53c1fb7dd8486f141b994101d1dc1bd95a38c402e3f9df6b202b5c4ea11",
+      "back": "b0ee0cd9364109af40ba54b9659e54a386588343760dd6fc971c7bccdefdfea6",
+      "left": "009a07a9abaeea0b2286a6ea49d720a5c95fceca8b9ed422354c17e1d196dc78",
+      "up": "cc619b024f062cc1fa5ef2f951b4205b788dd9d730e43362ad061afae63784ae",
+      "down": "9ad76916a234be072222e6dfe8408e08ea4758a3825e83e4725d232f922c78f8"
+    },
     "stitch_fov_degrees": 110
   },
   "validation_scope": "offline asset and contrast verification"

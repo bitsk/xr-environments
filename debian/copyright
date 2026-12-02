@@ -1,13 +1,13 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: xr-environments
 
-Files: debian/* tools/* README.md AGENTS.md LICENSE.md environments/*/*.json
+Files: debian/* tools/* skills/* README.md AGENTS.md LICENSE.md environments/*/*.json
 Copyright: See original project contributor and file notices
 License: GPL-3.0-or-later
  On Debian systems, the full text is available at
  /usr/share/common-licenses/GPL-3.
 
-Files: artwork-source/*.png environments/*/*.png environments/*/ARTWORK-LICENSE.txt
+Files: artwork-source/*/*.png environments/*/*.png environments/*/ARTWORK-LICENSE.txt
 Copyright: Project-provided artwork; no new copyright assignment asserted
 License: LicenseRef-Project-Artwork
  Supplied for local project development. No open redistribution license

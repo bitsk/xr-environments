@@ -1,0 +1,24 @@
+# 流霞与星野原画提示词
+
+两套场景各调用内置 ImageGen 六次。每次给同主题的概念拼板作参考。拼板可从原画仓提交 `9eeecd0` 的 `artwork-source/<theme>-atlas.png` 取出。以下模板与方向段可重建输入；逐字节重烘焙使用仓内已锁定的十二张生成结果。
+
+## 模板
+
+Generate ONE full bleed high-resolution SQUARE atmospheric landscape photo artwork, 1:1, about 1254×1254 or higher actual native detail, for the <theme> 360 immersive environment. The reference contact sheet is only art direction: interpret the <cell> thumbnail as the <view> direction. Fill the ENTIRE square with that SINGLE VIEW, freshly resolving details with the quality of a real landscape photograph. Never output a contact sheet, collage, panels or border. Optics: 110-degree wide rectilinear perspective, one optical centre, no fisheye or lens vignette. <direction paragraph> Reproduce the original theme and coherent lighting with restrained fine-scale natural texture. No people, UI, art frames, lettering, foreground landmarks or symmetrical radial composition. No massive stars or starbursts, no synthetic sharpening halo, no cartoon/oil paint brush marks. Detailed and calm for reading in VR.
+
+六个 cell 按行依次为 top left、top middle、top right、bottom left、bottom middle、bottom right。
+
+## 方向段
+
+- **liuxia-front**　Straight horizontal level camera; the distant low natural mountain skyline lies exactly at mid-height all across this square; lower half billowy cloud sea with crisp layers and intermittent long distant spurs; upper half open atmosphere, large depth. Only main sunset glow low near centre, tiny partly hidden solar disc.
+- **liuxia-right**　Straight horizontal level camera; the distant low natural mountain skyline lies exactly at mid-height all across this square; lower half billowy cloud sea with crisp layers and intermittent long distant spurs; upper half open atmosphere, large depth. Sun OUT of image to the left, peach into violet, gently side-lit.
+- **liuxia-back**　Straight horizontal level camera; the distant low natural mountain skyline lies exactly at mid-height all across this square; lower half billowy cloud sea with crisp layers and intermittent long distant spurs; upper half open atmosphere, large depth. Face opposite sunset, muted lavender blush, no solar disc.
+- **liuxia-left**　Straight horizontal level camera; the distant low natural mountain skyline lies exactly at mid-height all across this square; lower half billowy cloud sea with crisp layers and intermittent long distant spurs; upper half open atmosphere, large depth. Sun OUT of image to the right; coral into muted lilac.
+- **liuxia-up**　Point camera STRAIGHT UP at zenith. Only sky even at corners; no horizon or landscape. Cool violet overhead generously open with a few sharply resolved thin wisps gently lit pink, sunlight strongest at bottom of frame
+- **liuxia-down**　Point camera STRAIGHT DOWN at nadir. No sky, skyline, horizon or faces: only cloud sea seen top-down from just above with distinct fine vapor edges and rich peach side light arriving from upper edge.
+- **xingye-front**　Straight horizontal level camera; the distant low natural mountain skyline lies exactly at mid-height all across this square; lower half quiet dark craggy grassland, moonlit mountain textures and mist in valleys; upper half open atmosphere, large depth. Milky Way runs across upper right quarter, subtle dust lanes.
+- **xingye-right**　Straight horizontal level camera; the distant low natural mountain skyline lies exactly at mid-height all across this square; lower half quiet dark craggy grassland, moonlit mountain textures and mist in valleys; upper half open atmosphere, large depth. Very faint diffuse galactic extension far upper left and field of luminous pinpricks.
+- **xingye-back**　Straight horizontal level camera; the distant low natural mountain skyline lies exactly at mid-height all across this square; lower half quiet dark craggy grassland, moonlit mountain textures and mist in valleys; upper half open atmosphere, large depth. Simpler clear indigo sky, only tiny resolved stars.
+- **xingye-left**　Straight horizontal level camera; the distant low natural mountain skyline lies exactly at mid-height all across this square; lower half quiet dark craggy grassland, moonlit mountain textures and mist in valleys; upper half open atmosphere, large depth. Cool deep navy with natural pinpoints, faint galactic veil at top edge.
+- **xingye-up**　Point camera STRAIGHT UP at zenith. Only sky even at corners; no horizon or landscape. Subtle broad, irregular Milky Way sweeping diagonally, faint cool lavender core and sharply defined tiny stars, silky quiet dark-blue between stars, no diffuse purple wash.
+- **xingye-down**　Point camera STRAIGHT DOWN at nadir. No sky, skyline, horizon or faces: only naturally lit, midnight blue uneven alpine bedrock, tiny wild alpine grasses, weathered mineral grains, muted value range; physically plausible top-down scale.

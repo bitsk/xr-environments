@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 WIDTH, HEIGHT = 4096, 2048
 COVER_SIZE = (512, 288)
 QINGKONG_SHA = "73ad1ce4490fb17505c5ed7c62986a6321de00cf0d736f2864903e418d7f96e8"
-# Forward, right and up axes for the row-major source atlas.
+VIEW_NAMES = ("front", "right", "back", "left", "up", "down")
+# Forward, right and up axes for each authored perspective view.
 DIRECTIONS = (
     ((0, 0, -1), (1, 0, 0), (0, 1, 0)),
     ((1, 0, 0), (0, 0, 1), (0, 1, 0)),
@@ -57,25 +58,20 @@ def save_srgb(image, path):
 
 
 def angular_feather(projection):
-    # Start the overlap well inside each source's 55° half field. The
-    # quintic window has zero slope and curvature at both ends.
-    t = np.clip((0.98 - np.abs(projection)) / (0.98 - 0.52), 0, 1)
+    # Only mask the finite image border. The direction dot product sets the blend.
+    t = np.clip((1. - np.abs(projection)) / .18, 0, 1)
     return t ** 3 * (10 + t * (-15 + 6 * t))
 
 
-def read_atlas(path):
-    with Image.open(path) as image:
-        tile = image.width // 3
-        require(image.width == 3 * tile and image.height == 2 * tile and tile >= 256,
-                f"{path.name} must be a gapless 3×2 grid of square views")
-        faces = []
-        for index in range(6):
-            x = index % 3 * tile
-            y = index // 3 * tile
-            # The supplied atlases have a one-pixel grid line on cell edges.
-            crop = image.crop((x + 2, y + 2, x + tile - 2, y + tile - 2)).convert("RGB")
-            faces.append(LINEAR[np.asarray(crop)])
-        return np.stack(faces)
+def read_views(directory):
+    faces = []
+    for name in VIEW_NAMES:
+        with Image.open(directory / f"{name}.png") as image:
+            require(image.width == image.height and image.width >= 1024,
+                    f"{name}: expected a full-size square perspective source")
+            faces.append(LINEAR[np.asarray(image.convert("RGB"))])
+    require(len({face.shape for face in faces}) == 1, "directional source sizes differ")
+    return faces
 
 
 def face_coordinates(rays, axes):
@@ -83,7 +79,7 @@ def face_coordinates(rays, axes):
     depth = rays @ forward
     span = np.maximum(depth, 1.e-5) * HALF_EXTENT
     x, y = (rays @ right) / span, -(rays @ up) / span
-    weight = np.maximum(depth, 0.) ** 2 * angular_feather(x) * angular_feather(y)
+    weight = np.maximum(depth, 0.) ** 8 * angular_feather(x) * angular_feather(y)
     return x, y, weight
 
 
@@ -122,13 +118,14 @@ def matching_luma(face):
 def register_faces(faces):
     """Pull each overlap towards the same geometry in its local tangent plane."""
     axes = np.asarray(DIRECTIONS, dtype=np.float32)
-    size = faces.shape[1]
+    size = len(faces[0])
     x, y = np.meshgrid(np.linspace(-1, 1, size, dtype=np.float32),
                        np.linspace(-1, 1, size, dtype=np.float32))
     faces = [level_horizon(face, x, y) if i < 4 else face for i, face in enumerate(faces)]
     registered = []
     for index, (forward, right, up) in enumerate(axes):
         rays = forward + HALF_EXTENT * (x[..., None]*right - y[..., None]*up)
+        rays /= np.linalg.norm(rays, axis=2, keepdims=True)
         face = faces[index]
         reference = matching_luma(face)
         total = angular_feather(x) * angular_feather(y)
@@ -153,8 +150,74 @@ def register_faces(faces):
     return registered
 
 
-def bake_panorama(atlas, theme_id):
-    faces = register_faces(read_atlas(atlas))
+def polar_cap(rays, faces):
+    """One continuous zenith/nadir image across all longitudes of each cap.
+
+    Keep the original central perspective. Outside 36° compress its outer
+    annulus smoothly to overlap the horizon charts without showing corners.
+    """
+    up = rays[..., 1]
+    radial = np.hypot(rays[..., 0], rays[..., 2])
+    theta = np.arctan2(radial, np.abs(up))
+    join = math.radians(36)
+    extra = np.maximum(theta - join, 0.)
+    radius = (math.tan(join) + extra / (math.cos(join)**2 * (1 + .95 * extra))) / HALF_EXTENT
+    near = theta < join
+    radius[near] = np.tan(theta[near]) / HALF_EXTENT
+    scale = radius / np.maximum(radial, 1.e-6)
+    x, y = scale * rays[..., 0], -scale * rays[..., 2] * np.sign(up)
+    cap = np.where(up[..., None] >= 0, sample_face(faces[4], x, y),
+                   sample_face(faces[5], x, y))
+    t = np.clip((np.abs(up) - math.sin(math.radians(16))) /
+                (math.sin(math.radians(42)) - math.sin(math.radians(16))), 0., 1.)
+    return cap, (t*t*(3-2*t))[..., None]
+
+
+def normalize_sphere(srgb):
+    """Replace broad camera footprints with a periodic sky and ground light field.
+
+    A latitude ring keeps its mean, sun-side gradient and second harmonic.
+    The residual is estimated in angular units, so a cloud or a star retains
+    its local contrast even on an oblique view. The horizon has its own mask.
+    """
+    small = cv2.resize(srgb[:, :-1], (720, 360), interpolation=cv2.INTER_AREA)
+    low = cv2.GaussianBlur(small, (1, 0), sigmaX=0, sigmaY=8.)
+    lat = np.deg2rad(90 - (np.arange(360) + .5) / 2)
+    modes = np.arange(361)
+    angular_sigma = np.deg2rad(5.5) / np.maximum(np.cos(lat), .025)
+    spectrum = np.fft.rfft(low, axis=1)
+    spectrum /= np.sqrt(1 + (angular_sigma[:, None] * modes / 1.8) ** 6)[..., None]
+    local = np.maximum(np.fft.irfft(spectrum, n=720, axis=1), 0.)
+    spectrum[:, 3:] = 0
+    field = np.maximum(np.fft.irfft(spectrum, n=720, axis=1), 0.)
+    t = np.clip((np.abs(np.sin(lat)) - .09) / .40, 0., 1.)
+    weight = t * t * (3 - 2*t)
+    # Fit only the broad display-referred colour offset. This preserves the
+    # local contrast of dark star fields as well as much brighter daylight.
+    offset = (field - local) * weight[:, None, None]
+    # Pixel centres on the reduced periodic grid straddle the antimeridian.
+    u = (np.arange(WIDTH, dtype=np.float32) / (WIDTH-1) * 720 - .5)[None, :]
+    v = (np.arange(HEIGHT, dtype=np.float32) / (HEIGHT-1) * 360 - .5)[:, None]
+    x, y = np.broadcast_arrays(u, np.clip(v, 0, 359))
+    correction = cv2.remap(offset.astype(np.float32), x, y, cv2.INTER_LINEAR,
+                           borderMode=cv2.BORDER_WRAP)
+    srgb += correction
+    srgb[:, -1] = srgb[:, 0]
+    for row in (0, -1):
+        srgb[row] = srgb[row].mean(axis=0, dtype=np.float64)
+    return srgb
+
+
+def night_shoulder(linear):
+    # A smooth hue-preserving shoulder limits bright stars behind dark glass.
+    peak = linear.max(axis=2, keepdims=True)
+    excess = np.maximum(peak - .13, 0.)
+    mapped = np.minimum(peak, .13) + excess / (1 + excess / .25)
+    return linear * (mapped / np.maximum(peak, 1.e-8))
+
+
+def bake_panorama(directory, theme_id):
+    faces = register_faces(read_views(directory))
     # Use broad overlap for exposure and a narrower overlap for ridges and stars.
     # Away from overlaps the bands recombine into the original signal.
     low = [cv2.GaussianBlur(face, (0, 0), 7.) for face in faces]
@@ -164,7 +227,7 @@ def bake_panorama(atlas, theme_id):
     # filtering then interpolates the same radiance on both sides of the wrap.
     longitude = np.linspace(-np.pi, np.pi, WIDTH, dtype=np.float32)
     latitude = np.linspace(np.pi / 2, -np.pi / 2, HEIGHT, dtype=np.float32)
-    result = np.empty((HEIGHT, WIDTH, 3), dtype=np.uint8)
+    result = np.empty((HEIGHT, WIDTH, 3), dtype=np.float32)
     for first in range(0, HEIGHT, 64):
         rows = slice(first, first + 64)
         lat = latitude[rows, None]
@@ -177,41 +240,43 @@ def bake_panorama(atlas, theme_id):
         detail_sum = np.zeros_like(base_sum)
         for basis, background, residual in zip(axes, low, detail):
             x, y, weight = face_coordinates(rays, basis)
-            fine_weight = weight ** 4
+            fine_weight = weight ** 2
             base += weight[..., None] * sample_face(background, x, y)
             texture += fine_weight[..., None] * sample_face(residual, x, y)
             base_sum += weight
             detail_sum += fine_weight
         require(np.all(detail_sum > 0), "uncovered spherical direction")
         linear = np.maximum(base / base_sum[..., None] + texture / detail_sum[..., None], 0.)
+        cap, cap_weight = polar_cap(rays, faces)
+        linear += cap_weight * (cap - linear)
         if theme_id == "aether.xingye":
             linear *= .68
-        srgb = np.where(linear <= .0031308, linear * 12.92, 1.055 * linear ** (1/2.4) - .055)
-        result[rows] = np.uint8(np.clip(np.rint(srgb * 255), 0, 255))
-    return Image.fromarray(result)
+        result[rows] = linear
+    linear = result
+    if theme_id == "aether.xingye":
+        linear = night_shoulder(linear)
+    srgb = np.where(linear <= .0031308, linear * 12.92, 1.055 * linear ** (1/2.4) - .055)
+    srgb = normalize_sphere(srgb)
+    return Image.fromarray(np.uint8(np.clip(np.rint(srgb * 255), 0, 255)))
 
 
-def bake_sky(atlas, directory, theme):
+def bake_sky(sources, directory, theme):
     slug = directory.name
     sky = theme["sky_field"]
     path = directory / sky["file"]
-    save_srgb(bake_panorama(atlas, theme["id"]), path)
-    with Image.open(atlas) as artwork:
-        tile = artwork.width // 3
-        front = artwork.crop((2, 2, tile - 2, tile - 2))
+    save_srgb(bake_panorama(sources, theme["id"]), path)
+    with Image.open(sources / "front.png") as front:
         cover_path = directory / theme["cover"]["file"]
         save_srgb(ImageOps.fit(front.convert("RGB"), COVER_SIZE, Image.Resampling.LANCZOS), cover_path)
         theme["cover"]["sha256"] = digest(cover_path)
     sky["sha256"] = digest(path)
     environment = read_json(directory.parent / "qingkong/environment.json")
-    environment.update(id=slug, version="1.0.2",
+    environment.update(id=slug, version="1.0.3",
                        name=slug.capitalize(), name_zh_CN=theme["name"])
     environment["texture"].update(file=path.name, sha256=sky["sha256"])
-    revision = "six-view-tangent-registration-multiband"
     environment["artwork"].update(
-        source_revision=revision,
-        source_atlas_sha256=digest(atlas),
-        source_atlas_order=["front", "right", "back", "left", "up", "down"],
+        source_revision="full-resolution-views-angular-blend-spherical-light-field",
+        source_views={n: digest(sources / f"{n}.png") for n in VIEW_NAMES},
         stitch_fov_degrees=FOV,
     )
     environment["validation_scope"] = "offline asset and contrast verification"
@@ -233,7 +298,7 @@ def bake(src, package):
         theme["cover"]["sha256"] = digest(cover_path)
         sky = theme["sky_field"]
         if sky["kind"] == "equirectangular" and slug != "qingkong":
-            bake_sky(src / f"{slug}-atlas.png", directory, theme)
+            bake_sky(src / slug, directory, theme)
         write_json(manifest_path, theme)
 
 
@@ -269,10 +334,10 @@ def longitude_continuity(pixels):
     }
 
 
-def detail_retention(pixels, atlas):
+def detail_retention(pixels, directory):
     """Compare interior features at equal source angular resolution, including night stars."""
-    faces = read_atlas(atlas)
-    size = faces.shape[1]
+    faces = read_views(directory)
+    size = len(faces[0])
     t = np.linspace(-1, 1, size, dtype=np.float32)
     x, y = np.meshgrid(t, t)
     axes = np.asarray(DIRECTIONS, dtype=np.float32)
@@ -285,9 +350,13 @@ def detail_retention(pixels, atlas):
         v = (.5 - lat / np.pi) * (HEIGHT - 1)
         baked = cv2.remap(pixels, u, v, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
         face = level_horizon(faces[index], x, y) if index < 4 else faces[index]
+        if directory.name == "xingye":
+            face = night_shoulder(face * .68)
         reference = 255 * np.where(face <= .0031308, face * 12.92, 1.055 * face ** (1/2.4) - .055)
-        # A 40% central square is inside the single-source region of this chart.
-        roi = slice(round(.30 * size), round(.70 * size))
+        # Compare within the single-source footprint. At 16° elevation
+        # the equatorial charts begin to share content with the polar cap.
+        margin = .40 if index < 4 else .30
+        roi = slice(round(margin * size), round((1-margin) * size))
         def high_band(rgb):
             luma = rgb.astype(np.float32) @ LUMA
             return (luma - cv2.GaussianBlur(luma, (0, 0), 2.))[roi, roi].ravel()
@@ -296,6 +365,13 @@ def detail_retention(pixels, atlas):
         measurements.append({"source_face": index, "p95_contrast_ratio": float(ratio),
                              "detail_correlation": float(np.corrcoef(ref, candidate)[0, 1])})
     return measurements
+
+
+def fourfold_amplitude(pixels):
+    """Amplitude of the 90-degree longitude cycle in the Qingkong upper-sky band."""
+    height, width = pixels.shape[:2]
+    ring = pixels[int(height*.14):int(height*.33), :, :3].mean(axis=(0, 2))
+    return float(2 * abs(np.fft.rfft(ring - ring.mean())[4]) / width)
 
 
 def seam_steps(pixels):
@@ -369,8 +445,11 @@ def check_panorama(path, theme_id):
         checks.update(longitude_continuity(pixels))
         require(checks["seam_max_srgb_codes"] <= 3, f"{path.name}: discontinuous U seam")
         require(checks["pole_max_span_srgb_codes"] <= 1, f"{path.name}: unstable pole")
-        atlas = ROOT / "artwork-source" / (path.stem.removesuffix("-360") + "-atlas.png")
-        checks["source_detail"] = detail_retention(pixels, atlas)
+        directory = ROOT / "artwork-source" / path.stem.removesuffix("-360")
+        checks["source_detail"] = detail_retention(pixels, directory)
+        checks["upper_sky_fourfold_codes"] = fourfold_amplitude(pixels)
+        require(checks["upper_sky_fourfold_codes"] <= .30,
+                f"{path.name}: recurrent four-direction upper-sky lighting")
         for face in checks["source_detail"]:
             require(.60 <= face["p95_contrast_ratio"] <= 1.15 and face["detail_correlation"] >= .93,
                     f"{path.name}: source features lost or displaced: {face}")
@@ -418,8 +497,9 @@ def verify(package, compiler):
             require(all(environment["texture"][key] == sky[key] for key in ("file", "sha256")),
                     f"{theme_id}: environment texture differs from the theme")
             if slug != "qingkong":
-                check_digest(ROOT / "artwork-source" / f"{slug}-atlas.png",
-                             environment["artwork"]["source_atlas_sha256"])
+                for name in VIEW_NAMES:
+                    check_digest(ROOT / "artwork-source" / slug / f"{name}.png",
+                                 environment["artwork"]["source_views"][name])
             bounds, checks = check_panorama(path, theme["id"])
         else:
             expected = "passthrough" if slug == "lingtou" else "additive"
@@ -465,7 +545,7 @@ def main():
         directory = ROOT / "environments" / args.slug
         manifest = directory / "theme.json"
         theme = read_json(manifest)
-        bake_sky(ROOT / "artwork-source" / f"{args.slug}-atlas.png", directory, theme)
+        bake_sky(ROOT / "artwork-source" / args.slug, directory, theme)
         write_json(manifest, theme)
     else:
         verify(args.package_root, args.compiler.resolve())

@@ -19,8 +19,8 @@ dpkg-buildpackage -us -uc -b
 | 天象 | 运行时全景 | 2D Portal 偏好 |
 | --- | --- | --- |
 | 晴空 | `qingkong-360.png`，0.1.1 原文件 | `prefer-light` |
-| 流霞 | `liuxia-360.png`，1.0.2，4096×2048 sRGB | `prefer-light` |
-| 星野 | `xingye-360.png`，1.0.2，4096×2048 sRGB | `prefer-dark` |
+| 流霞 | `liuxia-360.png`，1.0.3，4096×2048 sRGB | `prefer-light` |
+| 星野 | `xingye-360.png`，1.0.3，4096×2048 sRGB | `prefer-dark` |
 | 灵透 | 视频透视 | 亮度自适应，默认 `prefer-light` |
 | 晶透 | 光学透视、零背景发光 | `prefer-dark` |
 
@@ -48,13 +48,11 @@ v = 0.5 - asin(clamp(direction.y, -1, 1)) / pi
 
 ## 天象烘焙与离线门禁
 
-`artwork-source/` 保存流霞、星野的原始 3×2 ImageGen 方向图。每行由左到右，顺序为前、右、后、左、天顶、天底。两份原图以 SHA-256 锁定在对应 `environment.json`。
+流霞和星野各有六张独立生成的全幅原画，保存在 `artwork-source/<theme>/`，方向与 SHA-256 由 `environment.json` 锁定。每张以 110° 直线透视生成。烘焙先在公共切平面配准相邻视野，再按方向夹角在线性光下融合。在球面上提取宽幅曝光，以连续的经度光场调整上空与地面，保留地平线的自然层次和原画的细节。天顶和天底各覆盖一个跨越全部经度的极区，避免云纹或银河在四个角折返。星野以统一的夜间曝光与保色高光压缩控制星点亮度。
 
-流霞的原画包含暮光、山脊与云海，星野的原画包含银河、星点、山脉与岩石地景。烘焙在原图的 110° 视野内标定四面地平线，再将相邻面投影到同一切平面。在重叠区用局部亮度归一化估计光流并限制位移，以宽权重混合低频颜色、以窄权重混合山脊与星点的细节。星野在混合后统一降低线性曝光。经纬纹理在反经线和南北极采样公共方向。
+从原画重建可运行 `python3 tools/bake_aether.py rebake-panorama liuxia` 和 `python3 tools/bake_aether.py rebake-panorama xingye`。烘焙依赖 NumPy、Pillow 和 OpenCV，运行包只携带成品纹理和主题描述。生成提示词、方向选择与透视验收方法见[全景制作技能](skills/xr-panorama-authoring/SKILL.md)。
 
-从仓库原画重建可运行 `python3 tools/bake_aether.py rebake-panorama liuxia` 和 `python3 tools/bake_aether.py rebake-panorama xingye`。离线烘焙依赖 NumPy、Pillow 和 OpenCV。安装包只携带成品纹理和主题描述。
-
-`python3 tools/bake_aether.py verify AETHER_COMPILER` 校验 PNG、摘要、反经线、极点和全部十二条立方体交界，并逐面以相同角分辨率对照原画的细节亮度及相关性。验证仍输出全周步进、跨 6° 的颜色变化和星野的快速转头亮度变化，分别报告 72 Hz 与 90 Hz 的离线代理值。相邻采样的绝对亮度差包含真实星光和山线，拼缝判据比较面交界与其两侧对照弧，中心细节判据防止整图模糊也通过检查。
+`python3 tools/bake_aether.py verify AETHER_COMPILER` 核对源图和成品摘要、反经线、两极与十二条立方体交界，逐个方向比较源图在相同角尺度下的纹理细节。还报告上空四次谐波幅度以及星野在 72/90 Hz 快速转头时的离线亮度变化。
 
 `AETHER_COMPILER` 是 `xr-agxrui-bridge` 工作区 `ag-xrui-schema` crate 的 `aether-compiler` 二进制。它使用实际全景逐像素扫描得出的保守线性 RGB 包络检验整个采样域的前景和强调色，强制 `Lc >= 75` 和零内阴影。灵透按视频输入全亮度范围检查，晶透按零背景发光的渲染色检查。物理环境光下的光学对比度、真实扫描输出及佩戴转头属于额外实机验收。
 

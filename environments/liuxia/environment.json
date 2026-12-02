@@ -2,13 +2,13 @@
   "schema": "org.openkylin.xr.environment",
   "schema_version": 1,
   "id": "liuxia",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "name": "Liuxia",
   "name_zh_CN": "流霞",
   "kind": "infinite_panorama",
   "texture": {
     "file": "liuxia-360.png",
-    "sha256": "95b7146eac18502213892a50c8c4b393d35ec825701ab9fff44c5169600288b3",
+    "sha256": "d1cffb02be3847a71fdb6d07df79aa48f94f875e25acf8eecd765e0394409a59",
     "width": 4096,
     "height": 2048,
     "colour_space": "srgb",
@@ -43,20 +43,19 @@
     "has_real_near_geometry": false
   },
   "artwork": {
-    "source_revision": "six-view-tangent-registration-multiband",
+    "source_revision": "full-resolution-views-angular-blend-spherical-light-field",
     "source_direction_count": 6,
     "mirrored_directions": false,
     "license": "LicenseRef-Project-Artwork",
     "notice": "ARTWORK-LICENSE.txt",
-    "source_atlas_sha256": "4bf528815e55591059a5a2a8e7c6f6a6fa24565c0c417b89aaf2b0bb082486f8",
-    "source_atlas_order": [
-      "front",
-      "right",
-      "back",
-      "left",
-      "up",
-      "down"
-    ],
+    "source_views": {
+      "front": "8dc44eaa3486b5c92496fca554b78af86a81ff68811febc755744554d4fcb589",
+      "right": "c3e2390919e67f6df17c860905ff6e4b7a2126cd1fb54b1c8afa23c18b2a2466",
+      "back": "0ddd3c26b86f59fe604c31b0fe8814f11425fda1b7bf5ea2fcb06f0790a3c893",
+      "left": "fde12133f83d74fde2c2c02fab355c8574739c892f375dfeb65d86f343c4bfe3",
+      "up": "6143d3ff56bca5ce5bf2315cdfdc464409a70d9cc679484a1e06889da3050269",
+      "down": "8a916ba682245f59e31be02f92633d19f3c34ea9b8bc0172c1110ab0f9a3ba25"
+    },
     "stitch_fov_degrees": 110
   },
   "validation_scope": "offline asset and contrast verification"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "XR 球面全景制作"
+  short_description: "生成六向高清原画，按连续球面烘焙，并检验转头时的方盒感与纹理细节"
+  default_prompt: "使用 $xr-panorama-authoring 制作或修复 XR 全景，并检查斜向视野的明暗和细节。"
