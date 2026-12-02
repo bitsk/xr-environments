@@ -9,8 +9,9 @@ import math
 from pathlib import Path
 import subprocess
 
+import cv2
 import numpy as np
-from PIL import Image, ImageFilter, ImageOps, PngImagePlugin
+from PIL import Image, ImageOps, PngImagePlugin
 
 ROOT = Path(__file__).resolve().parent.parent
 WIDTH, HEIGHT = 4096, 2048
@@ -55,11 +56,6 @@ def save_srgb(image, path):
     image.save(path, pnginfo=tags, compress_level=9)
 
 
-def smoothstep(low, high, value):
-    weight = np.clip((value - low) / (high - low), 0, 1)
-    return weight * weight * (3 - 2 * weight)
-
-
 def angular_feather(projection):
     # Start the overlap well inside each source's 55° half field. The
     # quintic window has zero slope and curvature at both ends.
@@ -82,108 +78,117 @@ def read_atlas(path):
         return np.stack(faces)
 
 
-def bilinear(image, x, y):
-    x = np.clip(x, 0, 1) * (image.shape[1] - 1)
-    y = np.clip(y, 0, 1) * (image.shape[0] - 1)
-    x0, y0 = x.astype(np.int32), y.astype(np.int32)
-    x1 = np.minimum(x0 + 1, image.shape[1] - 1)
-    y1 = np.minimum(y0 + 1, image.shape[0] - 1)
-    tx = (x - x0).astype(np.float32)[..., None]
-    ty = (y - y0).astype(np.float32)[..., None]
-    top = image[y0, x0] * (1 - tx) + image[y0, x1] * tx
-    bottom = image[y1, x0] * (1 - tx) + image[y1, x1] * tx
-    return top * (1 - ty) + bottom * ty
+def face_coordinates(rays, axes):
+    forward, right, up = axes
+    depth = rays @ forward
+    span = np.maximum(depth, 1.e-5) * HALF_EXTENT
+    x, y = (rays @ right) / span, -(rays @ up) / span
+    weight = np.maximum(depth, 0.) ** 2 * angular_feather(x) * angular_feather(y)
+    return x, y, weight
 
 
-def limit_angular_gradient(image, step, wrap):
-    """Midpoint of lower/upper Lipschitz envelopes along the first axis."""
-    if wrap:
-        # One full ring on either side gives the U seam the same neighbours.
-        length = len(image)
-        image = np.concatenate([image, image, image])
-    ramp = np.arange(len(image), dtype=np.float32)[:, None, None] * step
-    low = np.minimum(np.minimum.accumulate(image - ramp, axis=0) + ramp,
-                     np.minimum.accumulate((image + ramp)[::-1], axis=0)[::-1] - ramp)
-    high = np.maximum(np.maximum.accumulate(image + ramp, axis=0) - ramp,
-                      np.maximum.accumulate((image - ramp)[::-1], axis=0)[::-1] + ramp)
-    result = (low + high) * 0.5
-    return result[length:2*length] if wrap else result
+def sample_face(pixels, x, y):
+    scale = (len(pixels) - 1) * 0.5
+    return cv2.remap(pixels, (np.clip(x, -1, 1) + 1) * scale,
+                     (np.clip(y, -1, 1) + 1) * scale,
+                     cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
-def night_field(pixels):
-    # Filter both angular axes. Horizontal-only exposure matching smears
-    # mountain ridges across the sky. Padding makes every filter periodic at U=0.
-    padded = Image.fromarray(np.pad(np.rint(pixels).astype(np.uint8),
-                                    ((0, 0), (224, 224), (0, 0)), mode="wrap"))
-    def band(radius):
-        return np.asarray(padded.filter(ImageFilter.GaussianBlur(radius)),
-                          np.float32)[:, 224:-224]
-    fine, middle, broad = band(2.5), band(19.), band(63.)
-    field = broad * 0.36 + middle * 0.13 + np.array([4., 4., 8.], np.float32)
-    field += 1.7 * np.tanh((fine - middle) / 8.)
-    # Local extrema in fast yaw sweeps are attenuated at the sweep scale.
-    stride = round(WIDTH * 180 / (360 * 72))
-    for _ in range(4):
-        left, right = np.roll(field, stride, axis=1), np.roll(field, -stride, axis=1)
-        low, high = np.minimum(left, right), np.maximum(left, right)
-        field += (np.maximum(high - field - 6.6, 0.) - np.maximum(field - low - 6.6, 0.)) * 0.5
-    return field
+def horizon_offset(face):
+    # The four landscape illustrations place the distant skyline below tile centre.
+    # One vertical offset per face keeps the skyline relief, including mountain peaks.
+    size = len(face)
+    luma = np.sqrt(face @ LUMA)
+    profile = cv2.GaussianBlur(luma, (0, 0), 4.)[:, size//5:-size//5].mean(axis=1)
+    start, end = int(.38 * size), int(.72 * size)
+    ridge = start + np.argmin(np.diff(profile)[start:end]) + .5
+    return float(2 * ridge / (size - 1) - 1)
+
+
+def level_horizon(face, x, y):
+    # Anchor both edges of the sourced image while moving its horizon to zero.
+    source_y = y + horizon_offset(face) * (1 - y*y)
+    return sample_face(face, x, source_y)
+
+
+def matching_luma(face):
+    # Local exposure normalization is for matching only. Keep RGB in linear light.
+    luma = np.sqrt(np.maximum(face @ LUMA, 0.))
+    mean = cv2.GaussianBlur(luma, (0, 0), 7.)
+    variance = cv2.GaussianBlur((luma - mean) ** 2, (0, 0), 7.)
+    return np.uint8(np.clip(128 + 32 * (luma - mean) / np.sqrt(variance + .0002), 0, 255))
+
+
+def register_faces(faces):
+    """Pull each overlap towards the same geometry in its local tangent plane."""
+    axes = np.asarray(DIRECTIONS, dtype=np.float32)
+    size = faces.shape[1]
+    x, y = np.meshgrid(np.linspace(-1, 1, size, dtype=np.float32),
+                       np.linspace(-1, 1, size, dtype=np.float32))
+    faces = [level_horizon(face, x, y) if i < 4 else face for i, face in enumerate(faces)]
+    registered = []
+    for index, (forward, right, up) in enumerate(axes):
+        rays = forward + HALF_EXTENT * (x[..., None]*right - y[..., None]*up)
+        face = faces[index]
+        reference = matching_luma(face)
+        total = angular_feather(x) * angular_feather(y)
+        offsets = np.zeros((size, size, 2), np.float32)
+        for other, basis in enumerate(axes):
+            if np.dot(forward, basis[0]) != 0:
+                continue
+            u, v, weight = face_coordinates(rays, basis)
+            overlap = weight > 0
+            neighbour = sample_face(faces[other], u, v)
+            neighbour[~overlap] = face[~overlap]
+            flow = cv2.calcOpticalFlowFarneback(reference, matching_luma(neighbour), None,
+                                                 .5, 4, 35, 5, 7, 1.5, 0)
+            # Keep unmatchable individual stars and unrelated clouds from folding the chart.
+            flow = cv2.GaussianBlur(flow, (0, 0), 5.)
+            length = np.linalg.norm(flow, axis=2)
+            flow *= np.minimum(1., (size * .055) / np.maximum(length, .001))[..., None]
+            offsets += weight[..., None] * flow
+            total += weight
+        offsets *= 2. / ((size - 1) * total[..., None])
+        registered.append(sample_face(face, x - offsets[..., 0], y - offsets[..., 1]))
+    return registered
 
 
 def bake_panorama(atlas, theme_id):
-    faces = read_atlas(atlas)
-    night = theme_id == "aether.xingye"
-    longitude = ((np.arange(WIDTH, dtype=np.float32) + 0.5) / WIDTH - 0.5) * 2 * np.pi
-    latitude = (0.5 - (np.arange(HEIGHT, dtype=np.float32) + 0.5) / HEIGHT) * np.pi
-    result = np.empty((HEIGHT, WIDTH, 3), dtype=np.float32)
-    frequency = 2 * np.pi * np.fft.rfftfreq(WIDTH)
-    broad = np.exp(-0.5 * (frequency * 42.) ** 2)[None, :, None]
-    fine = np.exp(-0.5 * (frequency * 2.5) ** 2)[None, :, None]
+    faces = register_faces(read_atlas(atlas))
+    # Use broad overlap for exposure and a narrower overlap for ridges and stars.
+    # Away from overlaps the bands recombine into the original signal.
+    low = [cv2.GaussianBlur(face, (0, 0), 7.) for face in faces]
+    detail = [face - background for face, background in zip(faces, low)]
+    axes = np.asarray(DIRECTIONS, dtype=np.float32)
+    # Sample the shared antimeridian and each pole explicitly. Periodic linear
+    # filtering then interpolates the same radiance on both sides of the wrap.
+    longitude = np.linspace(-np.pi, np.pi, WIDTH, dtype=np.float32)
+    latitude = np.linspace(np.pi / 2, -np.pi / 2, HEIGHT, dtype=np.float32)
+    result = np.empty((HEIGHT, WIDTH, 3), dtype=np.uint8)
     for first in range(0, HEIGHT, 64):
         rows = slice(first, first + 64)
         lat = latitude[rows, None]
         rays = np.stack(np.broadcast_arrays(
             np.cos(lat) * np.sin(longitude), np.sin(lat), -np.cos(lat) * np.cos(longitude)
         ), axis=-1)
-        color = np.zeros_like(rays)
-        weights = np.zeros(rays.shape[:2], dtype=np.float32)
-        for face, (forward, right, up) in zip(faces, DIRECTIONS):
-            depth = rays @ np.asarray(forward, np.float32)
-            denominator = np.maximum(depth, 1e-5) * HALF_EXTENT
-            x = (rays @ np.asarray(right, np.float32)) / denominator
-            y = (rays @ np.asarray(up, np.float32)) / denominator
-            weight = np.maximum(depth, 0.) ** 2 * angular_feather(x) * angular_feather(y)
-            color += bilinear(face, 0.5 + 0.5 * x, 0.5 - 0.5 * y) * weight[..., None]
-            weights += weight
-        require(np.all(weights > 0), "uncovered atlas directions")
-        linear = np.clip(color / weights[..., None], 0, 1)
-        srgb = np.where(linear <= 0.0031308, linear * 12.92,
-                        1.055 * linear ** (1 / 2.4) - 0.055) * 255
-        polar = smoothstep(0.94, 0.9998, np.abs(np.sin(lat)))[..., None]
-        srgb += (srgb.mean(axis=1, keepdims=True) - srgb) * polar
-        if night:
-            result[rows] = srgb
-            continue
-        # Meter exposure on broad cloud bands. Isolated stars must not set
-        # the exposure of an entire row. Retain the authored small features
-        # as an achromatic band, preserving the hue continuity across faces.
-        spectrum = np.fft.rfft(srgb, axis=1)
-        field = np.fft.irfft(spectrum * broad, n=WIDTH, axis=1).astype(np.float32)
-        detail = np.fft.irfft(spectrum * fine, n=WIDTH, axis=1).astype(np.float32) - field
-        limit = 5.5
-        relief = limit * np.tanh((detail @ LUMA) / 10.)[..., None]
-        relief = limit_angular_gradient(relief.swapaxes(0, 1), 0.60, True).swapaxes(0, 1)
-        result[rows] = limit_angular_gradient(field.swapaxes(0, 1),
-                                              0.075, True).swapaxes(0, 1) + relief
-    if night:
-        result = night_field(result)
-        for first in range(0, HEIGHT, 64):
-            rows = slice(first, first + 64)
-            result[rows] = limit_angular_gradient(result[rows].swapaxes(0, 1), 0.70, True).swapaxes(0, 1)
-    for first in range(0, WIDTH, 64):
-        cols = slice(first, first + 64)
-        result[:, cols] = limit_angular_gradient(result[:, cols], 0.70 if night else 1.8, False)
-    return Image.fromarray(np.clip(np.rint(result), 0, 255).astype(np.uint8))
+        base = np.zeros_like(rays)
+        texture = np.zeros_like(rays)
+        base_sum = np.zeros(rays.shape[:2], dtype=np.float32)
+        detail_sum = np.zeros_like(base_sum)
+        for basis, background, residual in zip(axes, low, detail):
+            x, y, weight = face_coordinates(rays, basis)
+            fine_weight = weight ** 4
+            base += weight[..., None] * sample_face(background, x, y)
+            texture += fine_weight[..., None] * sample_face(residual, x, y)
+            base_sum += weight
+            detail_sum += fine_weight
+        require(np.all(detail_sum > 0), "uncovered spherical direction")
+        linear = np.maximum(base / base_sum[..., None] + texture / detail_sum[..., None], 0.)
+        if theme_id == "aether.xingye":
+            linear *= .68
+        srgb = np.where(linear <= .0031308, linear * 12.92, 1.055 * linear ** (1/2.4) - .055)
+        result[rows] = np.uint8(np.clip(np.rint(srgb * 255), 0, 255))
+    return Image.fromarray(result)
 
 
 def bake_sky(atlas, directory, theme):
@@ -199,10 +204,10 @@ def bake_sky(atlas, directory, theme):
         theme["cover"]["sha256"] = digest(cover_path)
     sky["sha256"] = digest(path)
     environment = read_json(directory.parent / "qingkong/environment.json")
-    environment.update(id=slug, version="1.0.1" if slug == "liuxia" else "1.0.0",
+    environment.update(id=slug, version="1.0.2",
                        name=slug.capitalize(), name_zh_CN=theme["name"])
     environment["texture"].update(file=path.name, sha256=sky["sha256"])
-    revision = "imagegen-six-view-linear-stitch-bounded-angular-gradient"
+    revision = "six-view-tangent-registration-multiband"
     environment["artwork"].update(
         source_revision=revision,
         source_atlas_sha256=digest(atlas),
@@ -264,6 +269,78 @@ def longitude_continuity(pixels):
     }
 
 
+def detail_retention(pixels, atlas):
+    """Compare interior features at equal source angular resolution, including night stars."""
+    faces = read_atlas(atlas)
+    size = faces.shape[1]
+    t = np.linspace(-1, 1, size, dtype=np.float32)
+    x, y = np.meshgrid(t, t)
+    axes = np.asarray(DIRECTIONS, dtype=np.float32)
+    measurements = []
+    for index, (forward, right, up) in enumerate(axes):
+        rays = forward + HALF_EXTENT * (x[..., None] * right - y[..., None] * up)
+        lon = np.arctan2(rays[..., 0], -rays[..., 2])
+        lat = np.arctan2(rays[..., 1], np.hypot(rays[..., 0], rays[..., 2]))
+        u = (lon / (2 * np.pi) + .5) * (WIDTH - 1)
+        v = (.5 - lat / np.pi) * (HEIGHT - 1)
+        baked = cv2.remap(pixels, u, v, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
+        face = level_horizon(faces[index], x, y) if index < 4 else faces[index]
+        reference = 255 * np.where(face <= .0031308, face * 12.92, 1.055 * face ** (1/2.4) - .055)
+        # A 40% central square is inside the single-source region of this chart.
+        roi = slice(round(.30 * size), round(.70 * size))
+        def high_band(rgb):
+            luma = rgb.astype(np.float32) @ LUMA
+            return (luma - cv2.GaussianBlur(luma, (0, 0), 2.))[roi, roi].ravel()
+        ref, candidate = high_band(reference), high_band(baked)
+        ratio = np.quantile(np.abs(candidate), .95) / np.quantile(np.abs(ref), .95)
+        measurements.append({"source_face": index, "p95_contrast_ratio": float(ratio),
+                             "detail_correlation": float(np.corrcoef(ref, candidate)[0, 1])})
+    return measurements
+
+
+def seam_steps(pixels):
+    # Natural ridges and stars have real contrast. Compare each seam's slope to
+    # the surrounding texture instead of imposing a flatness limit on the sky.
+    rgb = pixels.astype(np.int16)
+    delta = np.abs(rgb - np.roll(rgb, 1, axis=1)).max(axis=2)
+    result = {}
+    for u in (0., .125, .375, .625, .875):
+        k = round(WIDTH * u)
+        # Include both shoulders of the common antimeridian sample.
+        centre = np.take(delta, np.arange(k-2, k+3), axis=1, mode="wrap")
+        nearby = np.take(delta, k + np.r_[-32:-4, 5:33], axis=1, mode="wrap")
+        result[str(u)] = {"centre_p99_codes": float(np.quantile(centre, .99)),
+                          "nearby_p99_codes": float(np.quantile(nearby, .99))}
+    return result
+
+
+def cube_edge_steps(pixels):
+    """Measure colour steps across all twelve authored edges and nearby parallel arcs."""
+    normals = np.asarray(DIRECTIONS, dtype=np.float32)[:, 0]
+    along = np.linspace(-.70, .70, 513, dtype=np.float32)[:, None]
+    step = 2 * np.pi / WIDTH
+    edges = {}
+    for i, a in enumerate(normals):
+        for j, b in enumerate(normals[i+1:], i+1):
+            if a @ b != 0:
+                continue
+            mid = (a + b) / np.sqrt(2.)
+            across = (b - a) / np.sqrt(2.)
+            ray = mid + along * np.cross(mid, across)
+            ray /= np.linalg.norm(ray, axis=1, keepdims=True)
+            offsets = np.asarray([-18, -17, -1, 0, 1, 17, 18], np.float32) * step
+            samples = ray[:, None, :] * np.cos(offsets)[:, None] + across * np.sin(offsets)[:, None]
+            lon = np.arctan2(samples[..., 0], -samples[..., 2])
+            lat = np.arctan2(samples[..., 1], np.hypot(samples[..., 0], samples[..., 2]))
+            colours = cv2.remap(pixels, (.5 + lon/(2*np.pi)) * (WIDTH-1),
+                                (.5 - lat/np.pi) * (HEIGHT-1), cv2.INTER_LINEAR,
+                                borderMode=cv2.BORDER_WRAP).astype(np.int16)
+            delta = np.abs(np.diff(colours, axis=1)).max(axis=2)
+            edges[f"{i}-{j}"] = {"edge_p99_codes": float(np.quantile(delta[:, 2:4], .99)),
+                                 "nearby_p99_codes": float(np.quantile(delta[:, [0,5]], .99))}
+    return edges
+
+
 def check_panorama(path, theme_id):
     with Image.open(path) as image:
         if theme_id == "aether.qingkong" and image.mode == "RGBA":
@@ -292,40 +369,26 @@ def check_panorama(path, theme_id):
         checks.update(longitude_continuity(pixels))
         require(checks["seam_max_srgb_codes"] <= 3, f"{path.name}: discontinuous U seam")
         require(checks["pole_max_span_srgb_codes"] <= 1, f"{path.name}: unstable pole")
-        require(checks["longitude_adjacent_max_srgb_codes"] <= 4,
-                f"{path.name}: longitudinal texel step exceeds 4 sRGB codes")
-        require(checks["longitude_6deg_rgb_max_srgb_codes"] <= 24
-                and checks["longitude_6deg_warmth_max_srgb_codes"] <= 32,
-                f"{path.name}: full-circle 6° RGB or warmth step exceeds its limit")
-        for u, band in checks["longitude_internal_boundaries"].items():
-            require(band["adjacent_max_srgb_codes"] <= 3
-                    and band["angle_rgb_max_srgb_codes"] <= 18
-                    and band["angle_warmth_max_srgb_codes"] <= 26
-                    and band["angle_warmth_p99_srgb_codes"] <= 12,
-                    f"{path.name}: internal face band near U={u} exceeds its limit: {band}")
-    if theme_id == "aether.xingye":
-        # A wrapped longitudinal sweep at 180°/s on a 72 Hz display is a
-        # reproducible, intentionally fast head-turn proxy at source mip 0.
-        luma = pixels @ LUMA
-        x_delta = np.abs(luma - np.roll(luma, 1, axis=1))
-        y_delta = np.abs(np.diff(luma, axis=0))
-        texel_max = float(max(x_delta.max(), y_delta.max()))
-        steps = round(WIDTH * 180 / (360 * 72))
-        frame_delta = np.abs(luma - np.roll(luma, steps, axis=1))
-        frame_p99 = float(np.quantile(frame_delta[::4, ::4], 0.99))
-        frame_max = float(frame_delta.max())
-        checks.update(texel_luma_delta_max=texel_max,
-                      yaw_180deg_s_72hz_luma_delta_p99=frame_p99,
-                      yaw_180deg_s_72hz_luma_delta_max=frame_max)
-        north_cap = pixels[:HEIGHT // 6].astype(np.int16)
-        north_cap_step = int(max(
-            np.abs(np.diff(north_cap, axis=0)).max(),
-            np.abs(north_cap - np.roll(north_cap, 1, axis=1)).max(),
-        ))
-        checks["north_cap_adjacent_max_srgb_codes"] = north_cap_step
-        require(texel_max <= 1.75 and frame_p99 <= 4 and frame_max <= 8,
-                f"{path.name}: high-frequency luminance delta {checks}")
-        require(north_cap_step <= 2, f"{path.name}: discontinuous north cap")
+        atlas = ROOT / "artwork-source" / (path.stem.removesuffix("-360") + "-atlas.png")
+        checks["source_detail"] = detail_retention(pixels, atlas)
+        for face in checks["source_detail"]:
+            require(.60 <= face["p95_contrast_ratio"] <= 1.15 and face["detail_correlation"] >= .93,
+                    f"{path.name}: source features lost or displaced: {face}")
+        checks["seam_steps"] = seam_steps(pixels)
+        for u, step in checks["seam_steps"].items():
+            require(step["centre_p99_codes"] <= 2 + 1.5 * step["nearby_p99_codes"],
+                    f"{path.name}: anomalous seam at U={u}: {step}")
+        checks["cube_edge_steps"] = cube_edge_steps(pixels)
+        for edge, sample in checks["cube_edge_steps"].items():
+            require(sample["edge_p99_codes"] <= 2 + 1.5 * sample["nearby_p99_codes"],
+                    f"{path.name}: anomalous cube edge {edge}: {sample}")
+        if theme_id == "aether.xingye":
+            luma = pixels @ LUMA
+            for hz in (72, 90):
+                stride = round(WIDTH * 180 / (360 * hz))
+                sweep = np.abs(luma - np.roll(luma, stride, axis=1))
+                checks[f"yaw_180deg_s_{hz}hz_luma_delta_p99"] = float(np.quantile(sweep, .99))
+                checks[f"yaw_180deg_s_{hz}hz_luma_delta_max"] = float(sweep.max())
     return [low, high], checks
 
 

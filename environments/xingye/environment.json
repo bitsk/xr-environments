@@ -2,13 +2,13 @@
   "schema": "org.openkylin.xr.environment",
   "schema_version": 1,
   "id": "xingye",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "name": "Xingye",
   "name_zh_CN": "星野",
   "kind": "infinite_panorama",
   "texture": {
     "file": "xingye-360.png",
-    "sha256": "c2bbbf47a32b08e899519ba88e44bf98952770e5b8067460d8cfb73f0473e852",
+    "sha256": "98d775d68e550fc3df04c400733df600f2d41274efc51dd93ee2bbcac6e2aae5",
     "width": 4096,
     "height": 2048,
     "colour_space": "srgb",
@@ -43,7 +43,7 @@
     "has_real_near_geometry": false
   },
   "artwork": {
-    "source_revision": "imagegen-six-view-linear-stitch-bounded-angular-gradient",
+    "source_revision": "six-view-tangent-registration-multiband",
     "source_direction_count": 6,
     "mirrored_directions": false,
     "license": "LicenseRef-Project-Artwork",

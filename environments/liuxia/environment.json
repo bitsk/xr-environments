@@ -2,13 +2,13 @@
   "schema": "org.openkylin.xr.environment",
   "schema_version": 1,
   "id": "liuxia",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": "Liuxia",
   "name_zh_CN": "流霞",
   "kind": "infinite_panorama",
   "texture": {
     "file": "liuxia-360.png",
-    "sha256": "57bff056a7c82600c719dabef9fea6b068b557689c46fd67ed4e5b5a4741de60",
+    "sha256": "95b7146eac18502213892a50c8c4b393d35ec825701ab9fff44c5169600288b3",
     "width": 4096,
     "height": 2048,
     "colour_space": "srgb",
@@ -43,7 +43,7 @@
     "has_real_near_geometry": false
   },
   "artwork": {
-    "source_revision": "imagegen-six-view-linear-stitch-bounded-angular-gradient",
+    "source_revision": "six-view-tangent-registration-multiband",
     "source_direction_count": 6,
     "mirrored_directions": false,
     "license": "LicenseRef-Project-Artwork",
