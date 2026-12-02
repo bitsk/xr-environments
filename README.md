@@ -19,7 +19,7 @@ dpkg-buildpackage -us -uc -b
 | 天象 | 运行时全景 | 2D Portal 偏好 |
 | --- | --- | --- |
 | 晴空 | `qingkong-360.png`，0.1.1 原文件 | `prefer-light` |
-| 流霞 | `liuxia-360.png`，4096×2048 sRGB | `prefer-light` |
+| 流霞 | `liuxia-360.png`，1.0.1，4096×2048 sRGB | `prefer-light` |
 | 星野 | `xingye-360.png`，4096×2048 sRGB | `prefer-dark` |
 | 灵透 | 视频透视 | 亮度自适应，默认 `prefer-light` |
 | 晶透 | 光学透视、零背景发光 | `prefer-dark` |
@@ -52,9 +52,11 @@ v = 0.5 - asin(clamp(direction.y, -1, 1)) / pi
 
 生成使用 Codex 内建 ImageGen。流霞方向图采用低色温暮金、黛紫丝带远山和柔暖雾反光，星野方向图采用墨蓝静夜、宽幅低频蓝灰云带及幽暗远景，排除尖锐星点和点光源。两套方向图保持四面等高地平线，无近景假视差。五张主题封面分别以澄澈蓝天、暖金杏色暮雾、低对比墨蓝夜雾、日光实景书桌与透明空中薄片、深底冰青光学晶格为主，均采用独立的 16:9 构图，无文字。灵透和晶透的图像只用于主题选择器。
 
-在包含两个 `*-atlas.png` 与五个 `*-cover.png` 的源图目录上运行 `python3 tools/bake_aether.py bake SOURCE_DIR`。脚本使用 NumPy 与 Pillow，去除拼图细线，以晴空的 110° 采样范围重投影六向视图。连续纬度色场、平滑图边遮罩与方向余弦八次幂权重在线性色彩空间合成完整球体。星野额外做空间低通，抑制暗场单像素峰值。
+在包含两个 `*-atlas.png` 与五个 `*-cover.png` 的源图目录上运行 `python3 tools/bake_aether.py bake SOURCE_DIR`。单独重烘焙已入库的流霞全景可运行 `python3 tools/bake_aether.py rebake-panorama liuxia`。脚本使用 NumPy 与 Pillow，去除拼图细线，以 110° 采样范围重投影六向视图。流霞以平滑五次函数融合相邻面的重叠区，沿完整经度环平滑线性曝光与色度，单独保留地平线轮廓细节。星野使用独立的暗场参数和空间低通，抑制单像素峰值。
 
-`python3 tools/bake_aether.py verify AETHER_COMPILER` 检查 PNG 尺寸、封面和纹理 SHA-256、U 接缝、极点一致性，以及星野逐像素及 72 Hz 快速转头代理的亮度变化。`AETHER_COMPILER` 是 `xr-agxrui-bridge` 工作区 `ag-xrui-schema` crate 的 `aether-compiler` 二进制。它使用实际全景逐像素扫描得出的保守线性 RGB 包络检验整个采样域的前景和强调色，强制 `Lc >= 75` 和零内阴影。灵透按视频输入全亮度范围检查，晶透按零背景发光的渲染色检查。物理环境光下的光学对比度、真实扫描输出及佩戴转头属于额外实机验收。
+`python3 tools/bake_aether.py verify AETHER_COMPILER` 检查 PNG 尺寸、封面和纹理 SHA-256。对流霞和星野，它逐行校验 U 接缝、极点及全周相邻经度采样的最大步进，再遍历四个面交界各 ±5° 的完整纬度窗口。窗口使用跨约 6° 的 RGB 最大变化和 `R-B` 暖色差变化识别窄色带。流霞在 `U=0.375` 窗口内的暖色差最大变化从 30 降到 17 个 sRGB 码值，P99 从 17 降到 9 个码值。全周相邻步进最大值从 9 降到 3 个码值。星野另检验北极盖的相邻采样和 72 Hz 快速转头代理的亮度变化。
+
+`AETHER_COMPILER` 是 `xr-agxrui-bridge` 工作区 `ag-xrui-schema` crate 的 `aether-compiler` 二进制。它使用实际全景逐像素扫描得出的保守线性 RGB 包络检验整个采样域的前景和强调色，强制 `Lc >= 75` 和零内阴影。灵透按视频输入全亮度范围检查，晶透按零背景发光的渲染色检查。物理环境光下的光学对比度、真实扫描输出及佩戴转头属于额外实机验收。
 
 ## 维护边界
 
