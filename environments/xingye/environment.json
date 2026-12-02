@@ -8,7 +8,7 @@
   "kind": "infinite_panorama",
   "texture": {
     "file": "xingye-360.png",
-    "sha256": "125b7b0bd70363bd8df5534476bbe97aee05eeb1a22dfd228e03340825f3c00a",
+    "sha256": "c2bbbf47a32b08e899519ba88e44bf98952770e5b8067460d8cfb73f0473e852",
     "width": 4096,
     "height": 2048,
     "colour_space": "srgb",
@@ -43,12 +43,12 @@
     "has_real_near_geometry": false
   },
   "artwork": {
-    "source_revision": "imagegen-atlas-angular-blend-low-frequency-normalization",
+    "source_revision": "imagegen-six-view-linear-stitch-bounded-angular-gradient",
     "source_direction_count": 6,
     "mirrored_directions": false,
     "license": "LicenseRef-Project-Artwork",
     "notice": "ARTWORK-LICENSE.txt",
-    "source_atlas_sha256": "fd7d26f8a0a508fc4bc861d3e9f1010cc033366b456971e5671c63cac8cc184e",
+    "source_atlas_sha256": "d8137a137b2f10476b7d87f053ab1ddf927b1c8eb97cd2a335a568ad4341ef5e",
     "source_atlas_order": [
       "front",
       "right",

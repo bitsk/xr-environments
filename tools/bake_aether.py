@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 
 import numpy as np
-from PIL import Image, ImageOps, PngImagePlugin
+from PIL import Image, ImageFilter, ImageOps, PngImagePlugin
 
 ROOT = Path(__file__).resolve().parent.parent
 WIDTH, HEIGHT = 4096, 2048
@@ -67,19 +67,6 @@ def angular_feather(projection):
     return t ** 3 * (10 + t * (-15 + 6 * t))
 
 
-def equalize_longitude(field, kernel, base, normalize):
-    # Filter the stitched linear-light illumination around the entire ring.
-    # Periodicity gives every interface, including the wrap, the same
-    # treatment without reducing the sharpness of the source detail layer.
-    field = np.fft.irfft(np.fft.rfft(field, axis=1) * kernel, n=field.shape[1], axis=1)
-    field = field.astype(np.float32)
-    average = field.mean(axis=1, keepdims=True)
-    variation = field - average
-    exposure = (variation @ LUMA)[..., None]
-    chroma = variation - exposure
-    return base + (average - base + 0.80 * exposure + 0.60 * chroma) * (1 - normalize)
-
-
 def read_atlas(path):
     with Image.open(path) as image:
         tile = image.width // 3
@@ -95,13 +82,6 @@ def read_atlas(path):
         return np.stack(faces)
 
 
-def resize_linear(rgb, size, method):
-    return np.stack([
-        np.asarray(Image.fromarray(rgb[:, :, channel]).resize(size, method))
-        for channel in range(3)
-    ], axis=-1)
-
-
 def bilinear(image, x, y):
     x = np.clip(x, 0, 1) * (image.shape[1] - 1)
     y = np.clip(y, 0, 1) * (image.shape[0] - 1)
@@ -115,117 +95,95 @@ def bilinear(image, x, y):
     return top * (1 - ty) + bottom * ty
 
 
-def theme_profile(views, horizon, night):
-    # Fit a single latitude-only field to the four horizon views and poles.
-    # Central strips exclude atlas edges and the four camera footprints.
-    equator = views[:4]
-    middle = equator.shape[2] // 2
-    strip = equator[:, :, middle - 32:middle + 32].mean(axis=(0, 2))
-    latitudes = np.array([-90, -50, -38, -24, -12, 0, 12, 24, 38, 50, 90])
-    rows = (horizon - np.tan(np.radians(latitudes[1:-1]))
-            * (1 - horizon) / HALF_EXTENT)
-    rows = np.rint(rows * (len(strip) - 1)).astype(int)
-    polar = views[4:, middle - 32:middle + 32, middle - 32:middle + 32].mean(axis=(1, 2))
-    if night:
-        # Exposure-match the pole tiles to their neighboring latitudes. The
-        # original upward tile sees a broad bright cloud close to its center.
-        polar = np.minimum(polar, strip[rows[[-1, 0]]] * 0.93)
-    profile = np.vstack((polar[1], strip[rows], polar[0]))
-    return latitudes, profile
+def limit_angular_gradient(image, step, wrap):
+    """Midpoint of lower/upper Lipschitz envelopes along the first axis."""
+    if wrap:
+        # One full ring on either side gives the U seam the same neighbours.
+        length = len(image)
+        image = np.concatenate([image, image, image])
+    ramp = np.arange(len(image), dtype=np.float32)[:, None, None] * step
+    low = np.minimum(np.minimum.accumulate(image - ramp, axis=0) + ramp,
+                     np.minimum.accumulate((image + ramp)[::-1], axis=0)[::-1] - ramp)
+    high = np.maximum(np.maximum.accumulate(image + ramp, axis=0) - ramp,
+                      np.maximum.accumulate((image - ramp)[::-1], axis=0)[::-1] + ramp)
+    result = (low + high) * 0.5
+    return result[length:2*length] if wrap else result
+
+
+def night_field(pixels):
+    # Filter both angular axes. Horizontal-only exposure matching smears
+    # mountain ridges across the sky. Padding makes every filter periodic at U=0.
+    padded = Image.fromarray(np.pad(np.rint(pixels).astype(np.uint8),
+                                    ((0, 0), (224, 224), (0, 0)), mode="wrap"))
+    def band(radius):
+        return np.asarray(padded.filter(ImageFilter.GaussianBlur(radius)),
+                          np.float32)[:, 224:-224]
+    fine, middle, broad = band(2.5), band(19.), band(63.)
+    field = broad * 0.36 + middle * 0.13 + np.array([4., 4., 8.], np.float32)
+    field += 1.7 * np.tanh((fine - middle) / 8.)
+    # Local extrema in fast yaw sweeps are attenuated at the sweep scale.
+    stride = round(WIDTH * 180 / (360 * 72))
+    for _ in range(4):
+        left, right = np.roll(field, stride, axis=1), np.roll(field, -stride, axis=1)
+        low, high = np.minimum(left, right), np.maximum(left, right)
+        field += (np.maximum(high - field - 6.6, 0.) - np.maximum(field - low - 6.6, 0.)) * 0.5
+    return field
 
 
 def bake_panorama(atlas, theme_id):
     faces = read_atlas(atlas)
     night = theme_id == "aether.xingye"
-    horizon = 0.539 if night else 0.553
-    if night:
-        # Prefilter small-scale source noise before it can appear as isolated
-        # stars on a dark field. The generated clouds remain broad and static.
-        faces = np.stack([
-            resize_linear(resize_linear(face, (128, 128), Image.Resampling.BOX),
-                          face.shape[:2][::-1], Image.Resampling.BICUBIC)
-            for face in faces
-        ])
-    low = np.stack([resize_linear(face, (8, 8), Image.Resampling.BOX) for face in faces])
-    lats, colors = theme_profile(faces, horizon, night)
     longitude = ((np.arange(WIDTH, dtype=np.float32) + 0.5) / WIDTH - 0.5) * 2 * np.pi
     latitude = (0.5 - (np.arange(HEIGHT, dtype=np.float32) + 0.5) / HEIGHT) * np.pi
-    profile = np.stack([
-        np.interp(np.degrees(latitude), lats, colors[:, channel])
-        for channel in range(3)
-    ], axis=1).astype(np.float32)
-    result = np.empty((HEIGHT, WIDTH, 3), dtype=np.uint8)
-    harmonic = np.fft.rfftfreq(WIDTH, d=1 / WIDTH)
-    longitude_kernel = np.exp(-0.5 * (math.radians(12) * harmonic) ** 2)[None, :, None]
-
+    result = np.empty((HEIGHT, WIDTH, 3), dtype=np.float32)
+    frequency = 2 * np.pi * np.fft.rfftfreq(WIDTH)
+    broad = np.exp(-0.5 * (frequency * 42.) ** 2)[None, :, None]
+    fine = np.exp(-0.5 * (frequency * 2.5) ** 2)[None, :, None]
     for first in range(0, HEIGHT, 64):
         rows = slice(first, first + 64)
         lat = latitude[rows, None]
-        cos_lat = np.cos(lat)
         rays = np.stack(np.broadcast_arrays(
-            cos_lat * np.sin(longitude), np.sin(lat), -cos_lat * np.cos(longitude)
+            np.cos(lat) * np.sin(longitude), np.sin(lat), -np.cos(lat) * np.cos(longitude)
         ), axis=-1)
-        sky_level = rays[..., 1]
-        base = profile[rows, None, :]
-        sky_mix = smoothstep(0.29, 0.63, sky_level)
-        ground_mix = smoothstep(0.23, 0.60, -sky_level)
-        normalize = np.maximum(sky_mix, ground_mix)[..., None]
-        if night:
-            # Keep broad authored cloud bands through the horizon while
-            # reducing azimuthal gradients that turn into short dark-field
-            # pulses as the view moves across neighboring directional tiles.
-            normalize = 0.72 + 0.28 * normalize
-        soft_pole = (1 - smoothstep(0.96, 0.999, np.abs(sky_level)))[..., None]
-        detail_limit = (0.014 + 0.021 * smoothstep(-0.05, 0.05, sky_level))[..., None]
-        if night:
-            detail_limit *= 0.08
-        else:
-            # Keep the ridge detail close to the horizon. It does not carry
-            # the face-scale exposure and hue differences removed above.
-            detail_limit += (0.020 * (1 - smoothstep(0.015, 0.080, np.abs(sky_level))))[..., None]
-        color_sum = np.zeros(rays.shape, dtype=np.float32)
-        if not night:
-            illumination_sum = np.zeros_like(color_sum)
-        weight_sum = np.zeros(rays.shape[:2], dtype=np.float32)
-        for index, (forward, right, up) in enumerate(DIRECTIONS):
-            f, r, u = (np.array(axis, dtype=np.float32) for axis in (forward, right, up))
-            depth = np.maximum(0, rays @ f)
+        color = np.zeros_like(rays)
+        weights = np.zeros(rays.shape[:2], dtype=np.float32)
+        for face, (forward, right, up) in zip(faces, DIRECTIONS):
+            depth = rays @ np.asarray(forward, np.float32)
             denominator = np.maximum(depth, 1e-5) * HALF_EXTENT
-            px, py = (rays @ r) / denominator, (rays @ u) / denominator
-            if night:
-                weight = (depth ** 8
-                          * (1 - smoothstep(0.80, 0.98, np.abs(px)))
-                          * (1 - smoothstep(0.80, 0.98, np.abs(py))))
-            else:
-                weight = depth ** 2 * angular_feather(px) * angular_feather(py)
-            x = 0.5 + 0.5 * px
-            y = horizon - (1 - horizon) * py if index < 4 else 0.5 - 0.5 * py
-            color = bilinear(faces[index], x, y)
-            low_color = bilinear(low[index], x, y)
-            detail = np.clip(color - low_color, -detail_limit, detail_limit)
-            if night:
-                normalized = base + detail * soft_pole
-                color_sum += (color * (1 - normalize) + normalized * normalize) * weight[..., None]
-            else:
-                illumination_sum += low_color * weight[..., None]
-                color_sum += detail * soft_pole * weight[..., None]
-            weight_sum += weight
-        require(np.all(weight_sum > 0), "six-direction atlas leaves holes in the full sphere")
-        linear = color_sum / weight_sum[..., None]
-        if not night:
-            # Smooth sub-degree slopes in the detail layer without removing
-            # the horizon silhouette. The longitude convolution wraps at U=0.
-            linear = (3 * linear + 2 * (np.roll(linear, -2, axis=1) + np.roll(linear, 2, axis=1))
-                      + np.roll(linear, -4, axis=1) + np.roll(linear, 4, axis=1)) / 9
-            linear += equalize_longitude(
-                illumination_sum / weight_sum[..., None], longitude_kernel, base, normalize,
-            )
-        linear = np.clip(linear, 0, 1)
+            x = (rays @ np.asarray(right, np.float32)) / denominator
+            y = (rays @ np.asarray(up, np.float32)) / denominator
+            weight = np.maximum(depth, 0.) ** 2 * angular_feather(x) * angular_feather(y)
+            color += bilinear(face, 0.5 + 0.5 * x, 0.5 - 0.5 * y) * weight[..., None]
+            weights += weight
+        require(np.all(weights > 0), "uncovered atlas directions")
+        linear = np.clip(color / weights[..., None], 0, 1)
         srgb = np.where(linear <= 0.0031308, linear * 12.92,
-                        1.055 * linear ** (1 / 2.4) - 0.055)
-        result[rows] = np.rint(srgb * 255).astype(np.uint8)
-
-    return Image.fromarray(result)
+                        1.055 * linear ** (1 / 2.4) - 0.055) * 255
+        polar = smoothstep(0.94, 0.9998, np.abs(np.sin(lat)))[..., None]
+        srgb += (srgb.mean(axis=1, keepdims=True) - srgb) * polar
+        if night:
+            result[rows] = srgb
+            continue
+        # Meter exposure on broad cloud bands. Isolated stars must not set
+        # the exposure of an entire row. Retain the authored small features
+        # as an achromatic band, preserving the hue continuity across faces.
+        spectrum = np.fft.rfft(srgb, axis=1)
+        field = np.fft.irfft(spectrum * broad, n=WIDTH, axis=1).astype(np.float32)
+        detail = np.fft.irfft(spectrum * fine, n=WIDTH, axis=1).astype(np.float32) - field
+        limit = 5.5
+        relief = limit * np.tanh((detail @ LUMA) / 10.)[..., None]
+        relief = limit_angular_gradient(relief.swapaxes(0, 1), 0.60, True).swapaxes(0, 1)
+        result[rows] = limit_angular_gradient(field.swapaxes(0, 1),
+                                              0.075, True).swapaxes(0, 1) + relief
+    if night:
+        result = night_field(result)
+        for first in range(0, HEIGHT, 64):
+            rows = slice(first, first + 64)
+            result[rows] = limit_angular_gradient(result[rows].swapaxes(0, 1), 0.70, True).swapaxes(0, 1)
+    for first in range(0, WIDTH, 64):
+        cols = slice(first, first + 64)
+        result[:, cols] = limit_angular_gradient(result[:, cols], 0.70 if night else 1.8, False)
+    return Image.fromarray(np.clip(np.rint(result), 0, 255).astype(np.uint8))
 
 
 def bake_sky(atlas, directory, theme):
@@ -233,13 +191,18 @@ def bake_sky(atlas, directory, theme):
     sky = theme["sky_field"]
     path = directory / sky["file"]
     save_srgb(bake_panorama(atlas, theme["id"]), path)
+    with Image.open(atlas) as artwork:
+        tile = artwork.width // 3
+        front = artwork.crop((2, 2, tile - 2, tile - 2))
+        cover_path = directory / theme["cover"]["file"]
+        save_srgb(ImageOps.fit(front.convert("RGB"), COVER_SIZE, Image.Resampling.LANCZOS), cover_path)
+        theme["cover"]["sha256"] = digest(cover_path)
     sky["sha256"] = digest(path)
     environment = read_json(directory.parent / "qingkong/environment.json")
     environment.update(id=slug, version="1.0.1" if slug == "liuxia" else "1.0.0",
                        name=slug.capitalize(), name_zh_CN=theme["name"])
     environment["texture"].update(file=path.name, sha256=sky["sha256"])
-    revision = ("imagegen-atlas-periodic-exposure-chroma-equalization" if slug == "liuxia"
-                else "imagegen-atlas-angular-blend-low-frequency-normalization")
+    revision = "imagegen-six-view-linear-stitch-bounded-angular-gradient"
     environment["artwork"].update(
         source_revision=revision,
         source_atlas_sha256=digest(atlas),
