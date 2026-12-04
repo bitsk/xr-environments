@@ -2,7 +2,7 @@ Source: xr-environments
 Section: misc
 Priority: optional
 Maintainer: openKylin XR SIG <xr@lists.openkylin.top>
-Build-Depends: debhelper-compat (= 13)
+Build-Depends: debhelper-compat (= 13), astcenc:native, python3-numpy:native, python3-pil:native
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
 

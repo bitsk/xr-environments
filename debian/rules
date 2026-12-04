@@ -1,3 +1,10 @@
 #!/usr/bin/make -f
 %:
 	dh $@ --buildsystem=none
+
+override_dh_auto_build:
+	python3 tools/compress_panorama.py debian/panorama-build
+
+execute_after_dh_install:
+	install -m 644 debian/panorama-build/qingkong/* debian/xr-environment-qingkong/usr/share/xr/environments/qingkong/
+	for theme in liuxia xingye; do install -m 644 debian/panorama-build/$$theme/* debian/xr-environment-aether/usr/share/xr/environments/$$theme/; done

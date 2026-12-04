@@ -1,3 +1,9 @@
+xr-environments (1.0.4~lumen1) unstable; urgency=medium
+
+  * Build complete ASTC 4x4 sRGB panorama mips from the packaged artwork.
+
+ -- bits <bigbits@hackx.cc>  Fri, 04 Dec 2026 15:37:57 +0800
+
 xr-environments (1.0.3~lumen1) unstable; urgency=medium
 
   * Bake Liuxia and Xingye from twelve full-resolution directional originals.
